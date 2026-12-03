@@ -33,7 +33,9 @@ function load(){
   var f=$("fd").value||tw(),t=$("ft").value||f;
   fetch("/api/pos/sales?from="+f+"&to="+t).then(function(r){return r.json()}).then(function(d){all=d;draw()}).catch(function(){$("stat").textContent="讀取失敗，請稍後再試"})}
 function rows(){var p=$("fp").value,q=$("fq").value.trim().toLowerCase();
-  return all.filter(function(x){return(!p||x.pay===p)&&(!q||x.items.map(function(i){return i.n}).join(" ").toLowerCase().indexOf(q)>=0)})}
+  return all.filter(function(x){return(!p||pays(x).some(function(q){return q.m===p}))&&(!q||x.items.map(function(i){return i.n}).join(" ").toLowerCase().indexOf(q)>=0)})}
+function pays(x){return x.pays&&x.pays.length?x.pays:[{m:x.pay||"未標示",amt:x.total}]}
+function pdetail(x){return(x.pays||[]).map(function(q){return q.m+" "+M(q.amt)+(q.recv?"（收 "+M(q.recv)+" 找 "+M(q.chg)+"）":"")}).join("、")}
 function sum(a,k){return a.reduce(function(s,x){return s+(x[k]||0)},0)}
 function draw(){
   var r=rows();
@@ -44,7 +46,7 @@ function draw(){
   var dl=0,dt=0;r.forEach(function(x){if(x.dp){if(x.dpm==="linepay")dl+=-x.dp;else dt+=-x.dp}});
   if(dl||dt)st.append(T("div","　其中訂金扣抵：LINE Pay "+M(dl)+"｜轉帳 "+M(dt),"m"));
   var bp=$("bypay");bp.innerHTML="";bp.append(T("b","各付款方式"));
-  var pm={};r.forEach(function(x){pm[x.pay]=pm[x.pay]||{n:0,t:0};pm[x.pay].n++;pm[x.pay].t+=x.total});
+  var pm={};r.forEach(function(x){pays(x).forEach(function(q){pm[q.m]=pm[q.m]||{n:0,t:0};pm[q.m].n++;pm[q.m].t+=q.amt})});
   Object.keys(pm).forEach(function(k){var d=T("div",null,"row");d.append(T("span",k+"（"+pm[k].n+" 筆）"),T("span",M(pm[k].t)));bp.append(d)});
   var bd=$("byday");bd.innerHTML="";bd.append(T("b","每日營收"));
   var dm={};r.forEach(function(x){dm[x.date]=dm[x.date]||{n:0,t:0};dm[x.date].n++;dm[x.date].t+=x.total});
@@ -54,6 +56,7 @@ function draw(){
     var c=T("div",null,"c");
     var h=T("div");h.append(T("b",x.date+" "+x.time+"　"+x.pay+"　"+M(x.total)));c.append(h);
     c.append(T("div",x.items.map(function(i){return i.n+" × "+i.q+"（"+M(i.p)+"）"}).join("；"),"m"));
+    if(x.pays&&x.pays.length)c.append(T("div","付款："+pdetail(x),"m"));
     var adj=[x.svc&&"服務費 "+M(x.svc),x.d9&&"9折 -"+M(-x.d9),x.dp&&"訂金扣抵 -"+M(-x.dp)+"（"+(x.dpm==="linepay"?"LINE Pay":x.dpm==="transfer"?"轉帳":"未標示")+"）",x.cp&&"優惠券 -"+M(-x.cp),x.bs&&"招待 -"+M(-x.bs)].filter(Boolean).join("｜");
     if(adj)c.append(T("div",adj,"m"));
     var b=T("button","刪除");b.style.cssText="margin-top:6px;color:#c0392b;border-color:#c0392b";
@@ -63,8 +66,8 @@ function draw(){
   if(!r.length)l.textContent="沒有符合的銷售紀錄"}
 function csv(){
   var q=function(v){return '"'+String(v==null?"":v).replace(/"/g,'""')+'"'};
-  var o=["日期,時間,付款,品項,小計,服務費,9折,訂金扣抵,訂金方式,優惠券,招待,應收"];
-  rows().forEach(function(x){o.push([x.date,x.time,x.pay,x.items.map(function(i){return i.n+"x"+i.q+"@"+i.p}).join(" / "),x.sub,x.svc,x.d9,x.dp||0,(x.dp?(x.dpm==="linepay"?"LINE Pay":x.dpm==="transfer"?"轉帳":"未標示"):""),x.cp,x.bs,x.total].map(q).join(","))});
+  var o=["日期,時間,付款,付款明細,品項,小計,服務費,9折,訂金扣抵,訂金方式,優惠券,招待,應收"];
+  rows().forEach(function(x){o.push([x.date,x.time,x.pay,pdetail(x),x.items.map(function(i){return i.n+"x"+i.q+"@"+i.p}).join(" / "),x.sub,x.svc,x.d9,x.dp||0,(x.dp?(x.dpm==="linepay"?"LINE Pay":x.dpm==="transfer"?"轉帳":"未標示"):""),x.cp,x.bs,x.total].map(q).join(","))});
   var a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+o.join("\n")],{type:"text/csv;charset=utf-8"}));a.download="muzang-sales-"+tw()+".csv";a.click()}
 $("go").onclick=load;$("exp").onclick=csv;$("fp").onchange=draw;$("fq").oninput=draw;
 $("tod").onclick=function(){$("fd").value=tw();$("ft").value=tw();load()};
