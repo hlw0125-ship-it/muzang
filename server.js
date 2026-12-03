@@ -323,6 +323,18 @@ app.post('/api/pos/sales', auth, wrap(async (req, res) => {
     svc: n0(a.svc), d9: Math.min(0, n0(a.d9)), dp: Math.min(0, n0(a.dp)), dpm: ['linepay', 'transfer'].includes(a.dpm) ? a.dpm : '', cp: Math.min(0, n0(a.cp)), bs: Math.min(0, n0(a.bs)), pay: String(b.pay || '').slice(0, 20) };
   sale.total = Math.max(0, sub + sale.svc + sale.d9 + sale.dp + sale.cp + sale.bs);
   if (!sale.dp) sale.dpm = '';
+  // 付款方式可複選：{ m: 付款方式, amt: 實收金額, recv/chg: 現金收多少、找多少 }
+  const PAYM = ['現金', '信用卡', 'LINE Pay', '轉帳'];
+  let pays = Array.isArray(b.pays) ? b.pays.slice(0, 4).filter(q => q && PAYM.includes(q.m)).map(q => {
+    const o = { m: q.m, amt: Math.max(0, n0(q.amt)) };
+    if (q.m === '現金' && n0(q.recv)) { o.recv = n0(q.recv); o.chg = Math.max(0, n0(q.chg)); }
+    return o;
+  }) : [];
+  if (!pays.length && PAYM.includes(b.pay)) pays = [{ m: b.pay, amt: sale.total }];
+  const diff = sale.total - pays.reduce((x, q) => x + q.amt, 0);
+  if (pays.length && diff) pays[0].amt = Math.max(0, pays[0].amt + diff);  // 對不上應收時，差額補在第一筆
+  sale.pays = pays;
+  if (pays.length) sale.pay = pays.map(q => q.m).join('＋');
   await pool.query('insert into sales (id, data) values ($1, $2) on conflict (id) do nothing', [sale.id, sale]);
   res.json({ ok: true, id: sale.id });
 }));
