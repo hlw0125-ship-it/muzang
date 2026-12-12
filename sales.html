@@ -34,22 +34,26 @@ function load(){
   fetch("/api/pos/sales?from="+f+"&to="+t).then(function(r){return r.json()}).then(function(d){all=d;draw()}).catch(function(){$("stat").textContent="讀取失敗，請稍後再試"})}
 function rows(){var p=$("fp").value,q=$("fq").value.trim().toLowerCase();
   return all.filter(function(x){return(!p||pays(x).some(function(q){return q.m===p}))&&(!q||x.items.map(function(i){return i.n}).join(" ").toLowerCase().indexOf(q)>=0)})}
+function depApplied(x){var raw=(x.sub||0)+(x.svc||0)+(x.d9||0)+(x.dp||0)+(x.cp||0)+(x.bs||0);var over=raw<0?-raw:0;return Math.max(0,-(x.dp||0)-over)}
 function pays(x){return x.pays&&x.pays.length?x.pays:[{m:x.pay||"未標示",amt:x.total}]}
 function pdetail(x){return(x.pays||[]).map(function(q){return q.m+" "+M(q.amt)+(q.recv?"（收 "+M(q.recv)+" 找 "+M(q.chg)+"）":"")}).join("、")}
 function sum(a,k){return a.reduce(function(s,x){return s+(x[k]||0)},0)}
 function draw(){
   var r=rows();
   var st=$("stat");st.innerHTML="";
-  st.append(T("div","共 "+r.length+" 筆","m"),T("div",M(sum(r,"total")),"big"));
+  var co=sum(r,"total"),dpT=0,dl=0,dt=0;
+  r.forEach(function(x){var v=depApplied(x);if(v){dpT+=v;if(x.dpm==="linepay")dl+=v;else dt+=v}});
+  st.append(T("div","共 "+r.length+" 筆｜營業總額（結帳實收＋訂金）","m"),T("div",M(co+dpT),"big"));
+  [["結帳實收",co],["訂金（先前已收）",dpT]].forEach(function(p){var d=T("div",null,"row");d.append(T("span",p[0]),T("span",M(p[1])));st.append(d)});
+  st.append(T("div","計算明細","m"));
   [["小計",sum(r,"sub")],["服務費",sum(r,"svc")],["9 折折扣",sum(r,"d9")],["訂金扣抵",sum(r,"dp")],["優惠券",sum(r,"cp")],["闆娘招待",sum(r,"bs")]].forEach(function(p){
     var d=T("div",null,"row");d.append(T("span",p[0]),T("span",(p[1]<0?"-":"")+M(Math.abs(p[1]))));st.append(d)});
-  var dl=0,dt=0;r.forEach(function(x){if(x.dp){if(x.dpm==="linepay")dl+=-x.dp;else dt+=-x.dp}});
   if(dl||dt)st.append(T("div","　其中訂金扣抵：LINE Pay "+M(dl)+"｜轉帳 "+M(dt),"m"));
-  var bp=$("bypay");bp.innerHTML="";bp.append(T("b","各付款方式"));
-  var pm={};r.forEach(function(x){pays(x).forEach(function(q){pm[q.m]=pm[q.m]||{n:0,t:0};pm[q.m].n++;pm[q.m].t+=q.amt})});
-  Object.keys(pm).forEach(function(k){var d=T("div",null,"row");d.append(T("span",k+"（"+pm[k].n+" 筆）"),T("span",M(pm[k].t)));bp.append(d)});
-  var bd=$("byday");bd.innerHTML="";bd.append(T("b","每日營收"));
-  var dm={};r.forEach(function(x){dm[x.date]=dm[x.date]||{n:0,t:0};dm[x.date].n++;dm[x.date].t+=x.total});
+  var bp=$("bypay");bp.innerHTML="";bp.append(T("b","各付款方式（含訂金）"));
+  var pm={};r.forEach(function(x){pays(x).forEach(function(q){var o=pm[q.m]=pm[q.m]||{c:0,d:0};o.c+=q.amt});var v=depApplied(x);if(v){var k=x.dpm==="linepay"?"LINE Pay":"轉帳";var o2=pm[k]=pm[k]||{c:0,d:0};o2.d+=v}});
+  Object.keys(pm).forEach(function(k){var d=T("div",null,"row");var o=pm[k];d.append(T("span",k+(o.d?"（結帳 "+M(o.c)+"＋訂金 "+M(o.d)+"）":"")),T("span",M(o.c+o.d)));bp.append(d)});
+  var bd=$("byday");bd.innerHTML="";bd.append(T("b","每日營收（含訂金）"));
+  var dm={};r.forEach(function(x){dm[x.date]=dm[x.date]||{n:0,t:0};dm[x.date].n++;dm[x.date].t+=x.total+depApplied(x)});
   Object.keys(dm).sort().reverse().forEach(function(k){var d=T("div",null,"row");d.append(T("span",k+"（"+dm[k].n+" 筆）"),T("span",M(dm[k].t)));bd.append(d)});
   var l=$("l");l.innerHTML="";
   r.forEach(function(x){
