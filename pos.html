@@ -65,6 +65,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <label class="sw"><input type="checkbox" id="cp"> 優惠券 <input type="number" id="cpv" inputmode="numeric" placeholder="金額"></label>
     <label class="sw"><input type="checkbox" id="bs"> 闆娘招待 <input type="number" id="bsv" inputmode="numeric" placeholder="金額"></label>
     <div class="tot" id="total">$0</div>
+    <div class="note" id="dpwarn" style="color:#c0392b;font-weight:600"></div>
     <label>付款方式（可複選）</label>
     <label class="sw"><input type="checkbox" id="pm_cash" checked> 現金 <input type="number" id="pa_cash" inputmode="numeric" placeholder="收到金額"></label>
     <div class="qk" id="qk"><button type="button" data-q="0">剛好</button><button type="button" data-q="500">500</button><button type="button" data-q="1000">1000</button><button type="button" data-q="2000">2000</button><button type="button" data-q="5000">5000</button></div>
@@ -130,7 +131,9 @@ function calc(){
   $("sub").textContent=money(sub);
   $("svcv").textContent=sf?"+"+money(sf):"";
   $("d9v").textContent=d9?"-"+money(-d9):"";
-  $("total").textContent=money(t);payCalc()}
+  $("total").textContent=money(t);
+  $("dpwarn").textContent=depOver(R)>0?"⚠ 訂金超過帳單 "+money(depOver(R))+"，超出的部分不會計入營收。若要收服務費，請勾選上方「加收 10% 服務費」":"";
+  payCalc()}
 var PM=[["現金","cash"],["信用卡","card"],["LINE Pay","lp"],["轉帳","tr"]],payManual={},PAYOK=true;
 function selPM(){return PM.filter(function(p){return $("pm_"+p[1]).checked})}
 function payState(){
@@ -163,6 +166,7 @@ $("qk").onclick=function(e){var b=e.target;if(!b.dataset||b.dataset.q==null)retu
   var s=payState();$("pm_cash").checked=true;$("pa_cash").value=b.dataset.q==="0"?Math.max(0,s.cashDue):b.dataset.q;payCalc()};
 function resetPay(){PM.forEach(function(q){$("pm_"+q[1]).checked=q[1]==="cash";$("pa_"+q[1]).value=""});payManual={};payCalc()}
 function depApplied(x){var raw=(x.sub||0)+(x.svc||0)+(x.d9||0)+(x.dp||0)+(x.cp||0)+(x.bs||0);var over=raw<0?-raw:0;return Math.max(0,-(x.dp||0)-over)}
+function depOver(x){return Math.max(0,-(x.dp||0))-depApplied(x)}
 function payDetail(x){return(x.pays||[]).map(function(q){return q.m+" "+money(q.amt)+(q.recv?"（收 "+money(q.recv)+" 找 "+money(q.chg)+"）":"")}).join("、")}
 function resetAdj(){$("dpc").checked=false;$("dpv").value="";$("d9").checked=false;$("cp").checked=false;$("bs").checked=false;$("cpv").value="";$("bsv").value=""}
 function rc(){
@@ -193,6 +197,7 @@ $("checkout").onclick=function(){
   if(!cart.length)return;
   calc();
   if(R.total>0&&!PAYOK){alert("付款金額不正確：\n"+$("payinfo").textContent);return}
+  if(depOver(R)>0&&!confirm("訂金 "+money(-R.dp)+" 超過帳單，超出的 "+money(depOver(R))+" 不會計入營收。\n要繼續結帳嗎？\n（若應收服務費，請按取消，勾選「加收 10% 服務費」）"))return;
   var s=payState(),pays=[];
   if(R.total>0)PM.forEach(function(q){
     if(!$("pm_"+q[1]).checked)return;
@@ -213,8 +218,9 @@ function draw_(d,db,ok){
   var rows=db.concat(loc).sort(function(a,b){return a.time<b.time?1:-1});LAST=rows;
   var co=rows.reduce(function(a,x){return a+x.total},0),dpT=0,dl=0,dt=0;
   rows.forEach(function(x){var v=depApplied(x);if(v){dpT+=v;if(x.dpm==="linepay")dl+=v;else dt+=v}});
+  var overT=rows.reduce(function(a,x){return a+depOver(x)},0);
   $("sum").textContent=money(co+dpT);
-  $("scnt").textContent="共 "+rows.length+" 筆｜結帳實收 "+money(co)+"＋訂金 "+money(dpT)+(dpT?"（LINE Pay "+money(dl)+"、轉帳 "+money(dt)+"）":"");
+  $("scnt").textContent="共 "+rows.length+" 筆｜結帳實收 "+money(co)+"＋訂金 "+money(dpT)+(dpT?"（LINE Pay "+money(dl)+"、轉帳 "+money(dt)+"）":"")+(overT?"｜另有訂金超過帳單 "+money(overT)+"（未計入）":"");
   $("pnote").textContent=(ok?"":"目前無法連線，僅顯示本機暫存。")+(loc.length?loc.length+" 筆尚未同步，連線後會自動補傳。":"");
   var bm={};
   rows.forEach(function(x){
@@ -222,7 +228,7 @@ function draw_(d,db,ok){
     var v=depApplied(x);if(v){var k=x.dpm==="linepay"?"LINE Pay":"轉帳";var o2=bm[k]=bm[k]||{c:0,d:0};o2.d+=v}});
   var ord=["現金","信用卡","LINE Pay","轉帳"],ks=ord.concat(Object.keys(bm).filter(function(k){return ord.indexOf(k)<0})).filter(function(k){return bm[k]});
   $("pbreak").innerHTML=ks.length?'<div class="note" style="margin-top:6px">各付款方式（含訂金）</div>'+ks.map(function(k){var o=bm[k];return '<div class="ln"><span>'+esc(k)+(o.d?' <span class="note">（結帳 '+money(o.c)+'＋訂金 '+money(o.d)+'）</span>':'')+'</span><b>'+money(o.c+o.d)+'</b></div>'}).join(""):"";
-  $("sales").innerHTML=rows.map(function(x,i){return '<div class="ln"><span>'+x.time+' '+esc(x.pay)+(x.unsynced?' <b style="color:#c0392b">（未同步）</b>':'')+'<br><span class="note">'+x.items.map(function(c){return esc(c.n)+'×'+c.q}).join("、")+(x.dp?'<br>訂金扣抵 -'+money(-x.dp)+'（'+esc(DMN[x.dpm]||"未標示")+'）':'')+(x.pays&&x.pays.length?'<br>付款：'+esc(payDetail(x)):'')+'</span></span><span><b>'+money(x.total)+'</b> <button data-d="'+i+'">刪</button></span></div>'}).join("")||'<div class="note">當天沒有銷售</div>';
+  $("sales").innerHTML=rows.map(function(x,i){return '<div class="ln"><span>'+x.time+' '+esc(x.pay)+(x.unsynced?' <b style="color:#c0392b">（未同步）</b>':'')+'<br><span class="note">'+x.items.map(function(c){return esc(c.n)+'×'+c.q}).join("、")+(x.dp?'<br>訂金扣抵 -'+money(-x.dp)+'（'+esc(DMN[x.dpm]||"未標示")+'）':'')+(depOver(x)>0?'<br><b style="color:#c0392b">訂金超過帳單 '+money(depOver(x))+'，未計入營收</b>':'')+(x.pays&&x.pays.length?'<br>付款：'+esc(payDetail(x)):'')+'</span></span><span><b>'+money(x.total)+'</b> <button data-d="'+i+'">刪</button></span></div>'}).join("")||'<div class="note">當天沒有銷售</div>';
   document.querySelectorAll("#sales [data-d]").forEach(function(b){b.onclick=function(){delSale(LAST[b.dataset.d])}})}
 function delSale(x){
   if(!x||!confirm("確定要刪除這筆銷售嗎？\n"+x.time+" "+x.pay+" "+money(x.total)+"\n刪除後無法復原。"))return;
