@@ -35,6 +35,7 @@ function load(){
 function rows(){var p=$("fp").value,q=$("fq").value.trim().toLowerCase();
   return all.filter(function(x){return(!p||pays(x).some(function(q){return q.m===p}))&&(!q||x.items.map(function(i){return i.n}).join(" ").toLowerCase().indexOf(q)>=0)})}
 function depApplied(x){var raw=(x.sub||0)+(x.svc||0)+(x.d9||0)+(x.dp||0)+(x.cp||0)+(x.bs||0);var over=raw<0?-raw:0;return Math.max(0,-(x.dp||0)-over)}
+function depOver(x){return Math.max(0,-(x.dp||0))-depApplied(x)}
 function pays(x){return x.pays&&x.pays.length?x.pays:[{m:x.pay||"未標示",amt:x.total}]}
 function pdetail(x){return(x.pays||[]).map(function(q){return q.m+" "+M(q.amt)+(q.recv?"（收 "+M(q.recv)+" 找 "+M(q.chg)+"）":"")}).join("、")}
 function sum(a,k){return a.reduce(function(s,x){return s+(x[k]||0)},0)}
@@ -48,6 +49,8 @@ function draw(){
   st.append(T("div","計算明細","m"));
   [["小計",sum(r,"sub")],["服務費",sum(r,"svc")],["9 折折扣",sum(r,"d9")],["訂金扣抵",sum(r,"dp")],["優惠券",sum(r,"cp")],["闆娘招待",sum(r,"bs")]].forEach(function(p){
     var d=T("div",null,"row");d.append(T("span",p[0]),T("span",(p[1]<0?"-":"")+M(Math.abs(p[1]))));st.append(d)});
+  var overT=r.reduce(function(a,x){return a+depOver(x)},0);
+  if(overT)st.append(T("div","　⚠ 訂金超過帳單合計 "+M(overT)+"（未計入營業額，需退還或補收服務費）","m"));
   if(dl||dt)st.append(T("div","　其中訂金扣抵：LINE Pay "+M(dl)+"｜轉帳 "+M(dt),"m"));
   var bp=$("bypay");bp.innerHTML="";bp.append(T("b","各付款方式（含訂金）"));
   var pm={};r.forEach(function(x){pays(x).forEach(function(q){var o=pm[q.m]=pm[q.m]||{c:0,d:0};o.c+=q.amt});var v=depApplied(x);if(v){var k=x.dpm==="linepay"?"LINE Pay":"轉帳";var o2=pm[k]=pm[k]||{c:0,d:0};o2.d+=v}});
@@ -61,6 +64,7 @@ function draw(){
     var h=T("div");h.append(T("b",x.date+" "+x.time+"　"+x.pay+"　"+M(x.total)));c.append(h);
     c.append(T("div",x.items.map(function(i){return i.n+" × "+i.q+"（"+M(i.p)+"）"}).join("；"),"m"));
     if(x.pays&&x.pays.length)c.append(T("div","付款："+pdetail(x),"m"));
+    if(depOver(x)>0)c.append(T("div","⚠ 訂金超過帳單 "+M(depOver(x))+"，未計入營業額","m"));
     var adj=[x.svc&&"服務費 "+M(x.svc),x.d9&&"9折 -"+M(-x.d9),x.dp&&"訂金扣抵 -"+M(-x.dp)+"（"+(x.dpm==="linepay"?"LINE Pay":x.dpm==="transfer"?"轉帳":"未標示")+"）",x.cp&&"優惠券 -"+M(-x.cp),x.bs&&"招待 -"+M(-x.bs)].filter(Boolean).join("｜");
     if(adj)c.append(T("div",adj,"m"));
     var b=T("button","刪除");b.style.cssText="margin-top:6px;color:#c0392b;border-color:#c0392b";
